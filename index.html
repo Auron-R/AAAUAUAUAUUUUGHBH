@@ -1266,7 +1266,7 @@
         ship: ShipState,
         aiName: 'IDAII',
         systemName: 'TESTER',
-        selectedStarType: 'main-sequence-g',
+        selectedStarType: 'main-sequence',
         generatedStar: null,
         systemZones: [],
         bodies: [],
@@ -1457,23 +1457,25 @@
       };
 
       const STAR_TYPE_PROFILES = {
-        'red-dwarf': { mass: [0.08, 0.5], kind: 'main-sequence' },
-        'orange-dwarf': { mass: [0.45, 0.8], kind: 'main-sequence' },
-        'yellow-dwarf': { mass: [0.8, 1.04], kind: 'main-sequence' },
-        'brown-dwarf': { mass: [0.013, 0.075], kind: 'brown-dwarf' },
-        'white-dwarf': { mass: [0.5, 1.3], kind: 'white-dwarf' },
-        'neutron-star': { mass: [1.1, 2.3], kind: 'compact' },
-        pulsar: { mass: [1.1, 2.3], kind: 'compact' },
-        magnetar: { mass: [1.2, 2.3], kind: 'compact' },
-        'black-hole': { mass: [3, 30], kind: 'black-hole' },
-        'wolf-rayet': { mass: [8, 25], kind: 'wolf-rayet' },
-        'main-sequence-o': { mass: [16, 80], kind: 'main-sequence' },
-        'main-sequence-b': { mass: [2.1, 16], kind: 'main-sequence' },
-        'main-sequence-a': { mass: [1.4, 2.1], kind: 'main-sequence' },
-        'main-sequence-f': { mass: [1.04, 1.4], kind: 'main-sequence' },
-        'main-sequence-g': { mass: [0.8, 1.04], kind: 'main-sequence' },
-        'main-sequence-k': { mass: [0.45, 0.8], kind: 'main-sequence' },
-        'main-sequence-m': { mass: [0.08, 0.45], kind: 'main-sequence' }
+        'red-dwarf': { mass: [0.08, 0.5], massSlope: 2.35, kind: 'main-sequence' },
+        'orange-dwarf': { mass: [0.45, 0.8], massSlope: 2.35, kind: 'main-sequence' },
+        'yellow-dwarf': { mass: [0.8, 1.04], massSlope: 2.35, kind: 'main-sequence' },
+        'brown-dwarf': { mass: [0.013, 0.075], massMeanSolar: 0.04, massStdDevSolar: 0.015, kind: 'brown-dwarf' },
+        'white-dwarf': { mass: [0.5, 1.38], massMeanSolar: 0.6, massStdDevSolar: 0.15, kind: 'white-dwarf' },
+        'neutron-star': { mass: [1.1, 2.3], massMeanSolar: 1.4, massStdDevSolar: 0.25, kind: 'compact' },
+        pulsar: { mass: [1.1, 2.3], massMeanSolar: 1.4, massStdDevSolar: 0.25, kind: 'compact' },
+        magnetar: { mass: [1.2, 2.3], massMeanSolar: 1.4, massStdDevSolar: 0.2, kind: 'compact' },
+        'black-hole': { mass: [3, 100], massSlope: 2, kind: 'black-hole' },
+        'wolf-rayet': { mass: [8, 25], massSlope: 2.35, kind: 'wolf-rayet' },
+        'red-giant': { mass: [0.8, 8], massSlope: 2.35, kind: 'red-giant' },
+        'red-supergiant': { mass: [8, 25], massSlope: 2.35, kind: 'red-supergiant' },
+        'main-sequence-o': { mass: [16, 80], massSlope: 2.35, kind: 'main-sequence' },
+        'main-sequence-b': { mass: [2.1, 16], massSlope: 2.35, kind: 'main-sequence' },
+        'main-sequence-a': { mass: [1.4, 2.1], massSlope: 2.35, kind: 'main-sequence' },
+        'main-sequence-f': { mass: [1.04, 1.4], massSlope: 2.35, kind: 'main-sequence' },
+        'main-sequence-g': { mass: [0.8, 1.04], massSlope: 2.35, kind: 'main-sequence' },
+        'main-sequence-k': { mass: [0.45, 0.8], massSlope: 2.35, kind: 'main-sequence' },
+        'main-sequence-m': { mass: [0.08, 0.45], massSlope: 2.35, kind: 'main-sequence' }
       };
 
       function randomInRange(min, max) {
@@ -1482,6 +1484,31 @@
 
       function randomLogRange(min, max) {
         return Math.exp(randomInRange(Math.log(min), Math.log(max)));
+      }
+
+      function sampleStarMass(profile) {
+        const [min, max] = profile.mass;
+        if (Number.isFinite(profile.massSlope)) {
+          const sample = Math.random();
+          if (profile.massSlope === 1) return min * Math.pow(max / min, sample);
+          const exponent = 1 - profile.massSlope;
+          return Math.pow(
+            Math.pow(min, exponent) + sample * (Math.pow(max, exponent) - Math.pow(min, exponent)),
+            1 / exponent
+          );
+        }
+
+        if (!Number.isFinite(profile.massMeanSolar) || !Number.isFinite(profile.massStdDevSolar)) {
+          return randomInRange(min, max);
+        }
+        let massSolar;
+        do {
+          const u1 = 1 - Math.random();
+          const u2 = Math.random();
+          massSolar = profile.massMeanSolar
+            + profile.massStdDevSolar * Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+        } while (massSolar < min || massSolar > max);
+        return massSolar;
       }
 
       function generateRandomStarName() {
@@ -1507,7 +1534,7 @@
         const profile = STAR_TYPE_PROFILES[type];
         if (!profile) return null;
 
-        const massSolar = randomInRange(profile.mass[0], profile.mass[1]);
+        const massSolar = sampleStarMass(profile);
         const solarRadiusKm = 695700;
         let radiusKm;
         let luminositySolar;
@@ -1520,7 +1547,11 @@
           radiusKm = solarRadiusKm * randomInRange(0.08, 0.12);
           luminositySolar = randomLogRange(0.00001, 0.01);
         } else if (profile.kind === 'white-dwarf') {
-          radiusKm = solarRadiusKm * randomInRange(0.008, 0.02);
+          const chandrasekharMassSolar = 1.44;
+          radiusKm = solarRadiusKm * 0.0112 * Math.sqrt(
+            Math.pow(chandrasekharMassSolar / massSolar, 2 / 3)
+              - Math.pow(massSolar / chandrasekharMassSolar, 2 / 3)
+          );
           luminositySolar = randomLogRange(0.0001, 0.1);
         } else if (profile.kind === 'compact') {
           radiusKm = randomInRange(10, 14);
@@ -1529,6 +1560,17 @@
           const schwarzschildRadiusMetres = (2 * G_CONST * massSolar * 1.98847e30) / (299792458 ** 2);
           radiusKm = schwarzschildRadiusMetres / 1000;
           luminositySolar = randomLogRange(0.000001, 0.01);
+        } else if (profile.kind === 'red-giant') {
+          // Stefan-Boltzmann scaling: R/Rsun = sqrt(L/Lsun) * (Tsun/T)^2.
+          luminositySolar = randomLogRange(10, 2000);
+          const effectiveTemperatureKelvin = randomInRange(3500, 5000);
+          radiusKm = solarRadiusKm * Math.sqrt(luminositySolar)
+            * Math.pow(5772 / effectiveTemperatureKelvin, 2);
+        } else if (profile.kind === 'red-supergiant') {
+          luminositySolar = randomLogRange(10000, 500000);
+          const effectiveTemperatureKelvin = randomInRange(3000, 4200);
+          radiusKm = solarRadiusKm * Math.sqrt(luminositySolar)
+            * Math.pow(5772 / effectiveTemperatureKelvin, 2);
         } else {
           radiusKm = solarRadiusKm * randomInRange(1, 10);
           luminositySolar = randomLogRange(10000, 1000000);
@@ -1568,6 +1610,19 @@
             : randomLogRange(0.03, 1);
           star.magneticAxisInclination = Math.acos(randomInRange(-1, 1));
           star.magneticAxisAscendingNode = randomInRange(0, 2 * Math.PI);
+        }
+        const flareChance = type === 'magnetar' ? 1
+          : profile.kind === 'main-sequence'
+            ? massSolar <= 0.45 ? 0.75 : massSolar <= 0.8 ? 0.4 : massSolar <= 1.04 ? 0.1 : 0.02
+            : 0;
+        if (Math.random() < flareChance) {
+          star.flarePeakLuminositySolar = highEnergyLuminositySolar * randomLogRange(10, 1000);
+        }
+        if (profile.kind === 'black-hole') {
+          star.hasRelativisticJets = Math.random() < 0.6;
+          star.jetAxisInclination = Math.acos(randomInRange(-1, 1));
+          star.jetAxisAscendingNode = randomInRange(0, 2 * Math.PI);
+          star.jetHalfAngle = randomInRange(0.03, 0.12);
         }
         return star;
       }
@@ -1627,6 +1682,18 @@
           layout.outerAU,
           Math.max(starRadiusAU, Math.sqrt(Math.max(0, luminositySolar) / thresholdSolarFlux))
         );
+        const addStellarSphereZone = (radiusAU, category, label, severity) => {
+          const boundedRadiusAU = Math.min(layout.outerAU, radiusAU);
+          if (!(boundedRadiusAU > 0)) return;
+          addZone({
+            shape: 'sphere',
+            centerBodyId: starBody.id,
+            radius: boundedRadiusAU * AU_U,
+            category,
+            label,
+            severity
+          });
+        };
         const heatDangerRadiusAU = radiusForFlux(star.luminositySolar, 10);
         const heatWarningRadiusAU = radiusForFlux(star.luminositySolar, 2);
         const radiationDangerRadiusAU = radiusForFlux(star.highEnergyLuminositySolar, 10);
@@ -1669,6 +1736,134 @@
           });
         }
 
+        if (Number.isFinite(star.flarePeakLuminositySolar)) {
+          const flareDangerRadiusAU = radiusForFlux(star.flarePeakLuminositySolar, 10);
+          const flareWarningRadiusAU = radiusForFlux(star.flarePeakLuminositySolar, 0.1);
+          addStellarSphereZone(
+            flareDangerRadiusAU,
+            'STELLAR FLARE DANGER',
+            `DANGER: ${star.name} PEAK FLARE RADIATION`,
+            'DANGER'
+          );
+          if (flareWarningRadiusAU > flareDangerRadiusAU) {
+            addStellarSphereZone(
+              flareWarningRadiusAU,
+              'STELLAR FLARE WARNING',
+              `CAUTION: ${star.name} FLARE RADIATION`,
+              'CAUTION'
+            );
+          }
+        }
+
+        const hasExtremeStellarWind = star.kind === 'wolf-rayet'
+          || star.kind === 'red-supergiant'
+          || (star.kind === 'main-sequence' && star.massSolar >= 8);
+        if (hasExtremeStellarWind) {
+          const windDangerRadiusAU = Math.min(
+            layout.outerAU,
+            Math.max(starRadiusAU * 3, 5 * Math.sqrt(star.massSolar))
+          );
+          const windWarningRadiusAU = Math.min(layout.outerAU, windDangerRadiusAU * 4);
+          addStellarSphereZone(
+            windDangerRadiusAU,
+            'STELLAR WIND DANGER',
+            `DANGER: ${star.name} STELLAR WIND`,
+            'DANGER'
+          );
+          if (windWarningRadiusAU > windDangerRadiusAU) {
+            addStellarSphereZone(
+              windWarningRadiusAU,
+              'STELLAR WIND WARNING',
+              `CAUTION: ${star.name} STELLAR WIND`,
+              'CAUTION'
+            );
+          }
+        }
+
+        if (star.kind === 'black-hole') {
+          const diskInnerRadius = starBody.radius * 3;
+          const diskOuterRadius = Math.min(layout.outerAU * AU_U, diskInnerRadius * 1e4);
+          if (diskOuterRadius > diskInnerRadius) {
+            addZone({
+              shape: 'annulus',
+              centerBodyId: starBody.id,
+              innerRadius: diskInnerRadius,
+              outerRadius: diskOuterRadius,
+              inclination: layout.diskInclination,
+              ascendingNode: layout.diskAscendingNode,
+              category: 'ACCRETION DISK',
+              label: `DANGER: ${star.name} ACCRETION DISK`,
+              severity: 'DANGER'
+            });
+          }
+          const tidalDisruptionRadiusAU = (695700 / 149597870.7) * Math.cbrt(star.massSolar);
+          addStellarSphereZone(
+            tidalDisruptionRadiusAU,
+            'TIDAL DISRUPTION',
+            `DANGER: ${star.name} STELLAR TIDAL-DISRUPTION ZONE`,
+            'DANGER'
+          );
+          if (star.hasRelativisticJets) {
+            addZone({
+              shape: 'polar-cone',
+              centerBodyId: starBody.id,
+              length: layout.outerAU * AU_U,
+              halfAngle: star.jetHalfAngle,
+              axisInclination: star.jetAxisInclination,
+              axisAscendingNode: star.jetAxisAscendingNode,
+              category: 'RELATIVISTIC JET',
+              label: `DANGER: ${star.name} RELATIVISTIC JET`,
+              severity: 'DANGER'
+            });
+          }
+        } else if (star.kind === 'white-dwarf') {
+          const radiusSolar = star.radiusKm / 695700;
+          const rockyBodyDensityRatio = 0.256 * star.massSolar / Math.pow(radiusSolar, 3);
+          const rocheRadius = 2.44 * starBody.radius * Math.cbrt(rockyBodyDensityRatio);
+          addZone({
+            shape: 'annulus',
+            centerBodyId: starBody.id,
+            innerRadius: rocheRadius,
+            outerRadius: rocheRadius * 4,
+            inclination: layout.diskInclination,
+            ascendingNode: layout.diskAscendingNode,
+            category: 'TIDAL DEBRIS DISK',
+            label: `DANGER: ${star.name} DISRUPTED-PLANETESIMAL DISK`,
+            severity: 'DANGER'
+          });
+        } else if (star.kind === 'compact' && Math.random() < (star.type === 'magnetar' ? 0.2 : 0.1)) {
+          const diskInnerRadius = Math.max(starBody.radius * 10, 1e-6 * AU_U);
+          addZone({
+            shape: 'annulus',
+            centerBodyId: starBody.id,
+            innerRadius: diskInnerRadius,
+            outerRadius: Math.min(layout.outerAU * AU_U, diskInnerRadius * 1e4),
+            inclination: layout.diskInclination,
+            ascendingNode: layout.diskAscendingNode,
+            category: 'FALLBACK DEBRIS DISK',
+            label: `DANGER: ${star.name} SUPERNOVA FALLBACK DEBRIS`,
+            severity: 'DANGER'
+          });
+        }
+
+        if (star.kind === 'red-giant' || star.kind === 'red-supergiant') {
+          const shellInnerAU = starRadiusAU * 2;
+          const shellOuterAU = Math.min(layout.outerAU, shellInnerAU * 100);
+          if (shellOuterAU > shellInnerAU) {
+            addZone({
+              shape: 'annulus',
+              centerBodyId: starBody.id,
+              innerRadius: shellInnerAU * AU_U,
+              outerRadius: shellOuterAU * AU_U,
+              inclination: layout.diskInclination,
+              ascendingNode: layout.diskAscendingNode,
+              category: 'STELLAR EJECTA',
+              label: `DANGER: ${star.name} MASS-LOSS DUST SHELL`,
+              severity: 'DANGER'
+            });
+          }
+        }
+
         const goldilocksInnerAU = radiusForFlux(star.luminositySolar, 1.1);
         const goldilocksOuterAU = radiusForFlux(star.luminositySolar, 0.35);
         addZone({
@@ -1689,21 +1884,55 @@
         );
         const beltInnerAU = beltCenterAU * 0.88;
         const beltOuterAU = Math.min(layout.outerAU, beltCenterAU * 1.12);
-        addZone({
-          shape: 'annulus',
-          centerBodyId: starBody.id,
-          innerRadius: beltInnerAU * AU_U,
-          outerRadius: beltOuterAU * AU_U,
-          inclination: layout.diskInclination,
-          ascendingNode: layout.diskAscendingNode,
-          category: 'ASTEROID BELT',
-          label: `${star.name} ASTEROID BELT`,
-          severity: 'INFO'
-        });
+        const asteroidBeltProbability = star.kind === 'main-sequence' ? 0.65
+          : star.kind === 'brown-dwarf' ? 0.4
+            : star.kind === 'red-giant' ? 0.45
+              : star.kind === 'red-supergiant' ? 0.2
+                : star.kind === 'white-dwarf' ? 0.15
+                  : star.kind === 'compact' ? 0.1 : 0;
+        if (Math.random() < asteroidBeltProbability) {
+          addZone({
+            shape: 'annulus',
+            centerBodyId: starBody.id,
+            innerRadius: beltInnerAU * AU_U,
+            outerRadius: beltOuterAU * AU_U,
+            inclination: layout.diskInclination,
+            ascendingNode: layout.diskAscendingNode,
+            category: 'ASTEROID BELT',
+            label: `DANGER: ${star.name} HIGH-DEBRIS ASTEROID BELT`,
+            severity: 'DANGER'
+          });
+        }
 
-        const debrisInnerAU = Math.min(
-          layout.outerAU * 0.92,
-          Math.max(beltOuterAU * 1.25, ...planets.map((planet) => (planet.orbit.a / AU_U) * 1.08))
+        const gapBeltProbability = star.kind === 'main-sequence' ? 0.25
+          : star.kind === 'brown-dwarf' ? 0.15
+            : star.kind === 'red-giant' ? 0.18
+              : star.kind === 'red-supergiant' ? 0.08
+                : star.kind === 'white-dwarf' ? 0.08
+                  : star.kind === 'compact' ? 0.05 : 0;
+        for (let i = 0; i < planets.length - 1; i++) {
+          if (Math.random() >= gapBeltProbability) continue;
+          const innerPlanet = planets[i];
+          const outerPlanet = planets[i + 1];
+          const beltInnerAU = (innerPlanet.orbit.a / AU_U) * (1 + innerPlanet.orbit.e) * 1.15;
+          const beltOuterAU = (outerPlanet.orbit.a / AU_U) * (1 - outerPlanet.orbit.e) * 0.85;
+          if (beltOuterAU <= beltInnerAU * 1.15) continue;
+          addZone({
+            shape: 'annulus',
+            centerBodyId: starBody.id,
+            innerRadius: beltInnerAU * AU_U,
+            outerRadius: beltOuterAU * AU_U,
+            inclination: layout.diskInclination,
+            ascendingNode: layout.diskAscendingNode,
+            category: 'DEBRIS BELT',
+            label: `DANGER: ${star.name} INTERPLANETARY DEBRIS BELT`,
+            severity: 'DANGER'
+          });
+        }
+
+        const debrisInnerAU = Math.max(
+          beltOuterAU * 1.25,
+          ...planets.map((planet) => (planet.orbit.a / AU_U) * (1 + planet.orbit.e) * 1.08)
         );
         const debrisOuterAU = layout.outerAU * 0.98;
         if (debrisOuterAU > debrisInnerAU * 1.05) {
@@ -1715,8 +1944,8 @@
             inclination: layout.diskInclination,
             ascendingNode: layout.diskAscendingNode,
             category: 'DEBRIS FIELD',
-            label: `CAUTION: ${star.name} DEBRIS FIELD`,
-            severity: 'CAUTION'
+            label: `DANGER: ${star.name} OUTER DEBRIS FIELD`,
+            severity: 'DANGER'
           });
         }
 
@@ -1782,23 +2011,30 @@
           ? randomLogRange(1e-8, 1e-4)
           : star.kind === 'wolf-rayet'
             ? randomLogRange(1e-7, 1e-3)
-            : randomLogRange(0.001, star.kind === 'brown-dwarf' ? 0.03 : 0.05);
+            : star.kind === 'brown-dwarf'
+              ? randomLogRange(0.001, 0.03)
+              : randomLogRange(0.005, 0.05);
         const diskMassEarth = (star.massSolar * solarMassKg * diskFraction) / earthMassKg;
-        const solidFraction = randomInRange(0.005, 0.02);
+        const solidFraction = randomInRange(0.01, 0.03);
         const solidMassEarth = diskMassEarth * solidFraction;
-        const desiredCount = Math.floor(randomInRange(2, 9));
+        const desiredCount = Math.floor(randomInRange(5, 11));
         const minSolidMassEarth = star.kind === 'compact' || star.kind === 'black-hole' ? 0.02 : 0.01;
         const possibleCount = solidMassEarth >= minSolidMassEarth
           ? Math.min(desiredCount, Math.max(1, Math.floor(solidMassEarth / minSolidMassEarth)))
           : 0;
         const frostLineAU = Math.max(0.03, 2.7 * Math.sqrt(star.luminositySolar));
-        const innerAU = Math.max(0.015, 0.03 * Math.sqrt(Math.max(0.0001, star.luminositySolar)));
-        const outerAU = Math.min(150, Math.max(innerAU * 12, 40 * Math.sqrt(star.massSolar)));
+        const innerAU = Math.max(0.03, 0.3 * Math.sqrt(Math.max(0.0001, star.luminositySolar)));
+        const outerAU = Math.min(1500, Math.max(innerAU * 12, 40 * Math.sqrt(star.massSolar)));
         const orbitSlots = [];
-        let nextOrbitAU = randomLogRange(innerAU, Math.min(outerAU, innerAU * 2.5));
-        for (let i = 0; i < possibleCount && nextOrbitAU <= outerAU; i++) {
-          orbitSlots.push(nextOrbitAU);
-          nextOrbitAU *= randomInRange(1.45, 1.9);
+        if (possibleCount === 1) {
+          orbitSlots.push(randomLogRange(innerAU, outerAU));
+        } else if (possibleCount > 1) {
+          const logOrbitSpan = Math.log(outerAU / innerAU);
+          for (let i = 0; i < possibleCount; i++) {
+            const step = 1 / (possibleCount - 1);
+            const fraction = clampVal(i * step + randomInRange(-step * 0.2, step * 0.2), 0, 1);
+            orbitSlots.push(Math.min(outerAU, innerAU * Math.exp(logOrbitSpan * fraction)));
+          }
         }
         const weights = Array.from({ length: orbitSlots.length }, () => randomLogRange(0.25, 4));
         const totalWeight = weights.reduce((sum, weight) => sum + weight, 0) || 1;
@@ -1835,7 +2071,7 @@
 
           const isGasGiant = canAccreteGas && massEarth >= 10;
           const radiusEarth = isGasGiant
-            ? Math.min(12, 3.5 + 3.5 * Math.log10(massEarth / 10))
+            ? Math.min(12, 3.5 + 5.2 * Math.log10(massEarth / 10))
             : Math.max(0.1, Math.min(2.5, Math.pow(massEarth, 0.27)));
           const a = orbitAU * AU_U;
           const eccentricity = randomInRange(0, 0.12);
@@ -1945,7 +2181,33 @@
             }
           });
         });
-        OSState.systemZones = generateExtremeHazardZones(OSState.bodies);
+        OSState.systemZones = [
+          ...generateExtremeHazardZones(OSState.bodies),
+          {
+            id: 'SOL-ASTEROID-BELT',
+            shape: 'annulus',
+            centerBodyId: sun.id,
+            innerRadius: 2.1 * AU_U,
+            outerRadius: 3.3 * AU_U,
+            inclination: 0,
+            ascendingNode: 0,
+            category: 'ASTEROID BELT',
+            label: 'DANGER: SOL MAIN ASTEROID BELT',
+            severity: 'DANGER'
+          },
+          {
+            id: 'SOL-KUIPER-BELT',
+            shape: 'annulus',
+            centerBodyId: sun.id,
+            innerRadius: 30 * AU_U,
+            outerRadius: 50 * AU_U,
+            inclination: 0,
+            ascendingNode: 0,
+            category: 'DEBRIS BELT',
+            label: 'DANGER: SOL KUIPER-BELT DEBRIS FIELD',
+            severity: 'DANGER'
+          }
+        ];
         const earth = parentBodies.get('EARTH');
         if (earth) OSState.ship.selectedNavBodyId = earth.id;
         updateBodiesAt(OSState.bodies, 0);
@@ -8572,14 +8834,13 @@
             const requestedType = (rerollMatch[1] || OSState.selectedStarType).toLowerCase();
             const star = generateStarParameters(requestedType);
             if (!star) {
-              appendAnsiLine('\x1b[91merror:\x1b[0m unknown star type. Use --star-type main-sequence|main-sequence-o|main-sequence-b|main-sequence-a|main-sequence-f|main-sequence-g|main-sequence-k|main-sequence-m|red-dwarf|orange-dwarf|yellow-dwarf|brown-dwarf|white-dwarf|neutron-star|pulsar|magnetar|black-hole|wolf-rayet');
+              appendAnsiLine('\x1b[91merror:\x1b[0m unknown star type. Use --star-type main-sequence|main-sequence-o|main-sequence-b|main-sequence-a|main-sequence-f|main-sequence-g|main-sequence-k|main-sequence-m|red-dwarf|orange-dwarf|yellow-dwarf|brown-dwarf|white-dwarf|neutron-star|pulsar|magnetar|black-hole|wolf-rayet|red-giant|red-supergiant');
               return;
             }
             OSState.selectedStarType = requestedType;
             OSState.generatedStar = star;
             const result = generatePlanetarySystem(star);
-            spawnInAsteroidBelt();
-            appendAnsiLine(`\x1b[92m[OK]\x1b[0m Rerolled ${OSState.systemName}: ${result.starName} (${star.type}), ${result.starMassSolar.toFixed(2)} solar masses, ${result.planetCount} planets, ${result.zoneCount} zones.`);
+            appendAnsiLine(`\x1b[92m[OK]\x1b[0m Rerolled ${OSState.systemName}: ${result.starName} (${star.type}), ${result.starMassSolar.toFixed(2)} solar masses, ${result.planetCount} planets, ${result.zoneCount} zones; ship state preserved.`);
             return;
           }
 
@@ -8593,8 +8854,8 @@
             appendAnsiLine('  \x1b[33midaii simulation spawn --scenario asteroid-belt\x1b[0m Respawn in the asteroid belt');
             appendAnsiLine('  \x1b[33midaii simulation reset --scenario solar-system\x1b[0m Rebuild system and respawn');
             appendAnsiLine('  \x1b[33midaii simulation load --system TESTER\x1b[0m          Load the TESTER system and respawn');
-            appendAnsiLine('  \x1b[33msudo idaii admin system reroll [--star-type <type>]\x1b[0m Reroll system and respawn');
-            appendAnsiLine('  \x1b[90mStar types: main-sequence, spectral subclasses O-M, red/orange/yellow/brown/white dwarf, neutron star, pulsar, magnetar, black hole, Wolf-Rayet\x1b[0m');
+            appendAnsiLine('  \x1b[33msudo idaii admin system reroll [--star-type <type>]\x1b[0m Reroll system, preserve ship state');
+            appendAnsiLine('  \x1b[90mStar types: main-sequence, spectral subclasses O-M, red/orange/yellow/brown/white dwarf, red giant, red supergiant, neutron star, pulsar, magnetar, black hole, Wolf-Rayet\x1b[0m');
             appendAnsiLine('  \x1b[33midaii program list\x1b[0m                             List registered programs');
             appendAnsiLine('  \x1b[33midaii program launch <name>\x1b[0m                    Launch or focus a program');
             appendAnsiLine('  \x1b[33midaii config get /etc/idaii/computer.conf --key frame-rate\x1b[0m Read frame rate');
