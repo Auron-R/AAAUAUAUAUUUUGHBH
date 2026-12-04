@@ -654,6 +654,66 @@
       display: block;
     }
 
+    .navmap-body-panel {
+      position: absolute;
+      top: 34px;
+      left: 6px;
+      width: 300px;
+      max-width: calc(100% - 12px);
+      max-height: 42%;
+      overflow: auto;
+      padding: 5px 6px;
+      border: 1px solid #5ce1e6;
+      background-color: rgba(0, 0, 0, 0.96);
+      color: #FFFFFF;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 10px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      z-index: 8;
+      display: none;
+      pointer-events: auto;
+    }
+
+    .navmap-body-stat {
+      padding: 1px 0;
+    }
+
+    .navmap-body-info-note {
+      margin-bottom: 3px;
+      color: #b7c1cc;
+      font-size: 10px;
+    }
+
+    .navmap-body-stat-status {
+      font-weight: bold;
+    }
+
+    .navmap-body-stat-status.in-range {
+      color: #4af626;
+    }
+
+    .navmap-body-stat-status.out-of-range {
+      color: #ff5555;
+    }
+
+    .navmap-body-stat-status.neutral {
+      color: #b7c1cc;
+    }
+
+    .navmap-body-panel.active {
+      display: block;
+    }
+
+    .navmap-body-panel-title {
+      padding-bottom: 3px;
+      margin-bottom: 3px;
+      border-bottom: 1px solid rgba(92, 225, 230, 0.65);
+      color: #5ce1e6;
+      font-weight: bold;
+    }
+
     .navmap-zone-panel-title {
       padding-bottom: 3px;
       border-bottom: 1px solid rgba(255, 255, 255, 0.55);
@@ -673,6 +733,13 @@
     .navmap-zone-toggle-name {
       flex: 1 1 auto;
       min-width: 0;
+    }
+
+    .navmap-zone-toggle-detail {
+      flex: 1 0 100%;
+      color: rgba(255, 255, 255, 0.72);
+      font-size: 8px;
+      overflow-wrap: anywhere;
     }
 
     .navmap-zone-toggle-option {
@@ -1076,6 +1143,7 @@
   <!-- DESKTOP WORKSPACE -->
   <main id="desktop"></main>
 
+  <script src="satellite-builder.js"></script>
   <script>
     /**
      * IDAII OS v1.10 - Strict 1-Bit Monochrome Window Manager, ANSI Console,
@@ -1406,6 +1474,7 @@
         if (spec.bodyType) body.bodyType = String(spec.bodyType);
         if (spec.planetClass) body.planetClass = String(spec.planetClass);
         if (spec.orbit) body.orbit = spec.orbit;
+        if (spec.planetary && typeof spec.planetary === 'object') body.planetary = spec.planetary;
         if (Number.isFinite(Number(spec.gmM3S2)) && Number(spec.gmM3S2) >= 0) {
           body.gmM3S2 = Number(spec.gmM3S2);
         }
@@ -1484,6 +1553,151 @@
 
       function randomLogRange(min, max) {
         return Math.exp(randomInRange(Math.log(min), Math.log(max)));
+      }
+
+      function generatePlanetaryProperties(star, orbitAU, massEarth, radiusEarth, isGasGiant, frostLineAU) {
+        const fluxEarth = star.luminositySolar / (orbitAU * orbitAU);
+        const isBeyondFrostLine = orbitAU >= frostLineAU;
+        const highEnergyFluxWm2 = 1361 * star.highEnergyLuminositySolar / (orbitAU * orbitAU);
+        const atmosphereRetention = clampVal(
+          0.78 + Math.log10(Math.max(0.03, massEarth)) * 0.16
+            + (isBeyondFrostLine ? 0.08 : 0)
+            - Math.log10(1 + highEnergyFluxWm2 * 100) * 0.18,
+          0.05,
+          0.95
+        );
+        const hasAtmosphere = isGasGiant || Math.random() < atmosphereRetention;
+        let atmosphere = null;
+        if (hasAtmosphere) {
+          if (isGasGiant) {
+            atmosphere = {
+              pressureBar: 1,
+              composition: [
+                { gas: 'HYDROGEN', percent: 86 },
+                { gas: 'HELIUM', percent: 13 },
+                { gas: 'METHANE / AMMONIA', percent: 1 }
+              ]
+            };
+          } else {
+            const pressureBar = Math.min(
+              100,
+              0.6 * Math.pow(Math.max(0.03, massEarth), 0.75)
+                * (isBeyondFrostLine ? 1.4 : 1)
+                / Math.pow(fluxEarth, 0.3)
+                * randomInRange(0.7, 1.3)
+            );
+            atmosphere = {
+              pressureBar,
+              composition: fluxEarth > 20
+                ? [{ gas: 'CARBON DIOXIDE', percent: 70 }, { gas: 'SODIUM / SULFUR VAPOR', percent: 30 }]
+                : isBeyondFrostLine
+                  ? [{ gas: 'NITROGEN', percent: 65 }, { gas: 'CARBON DIOXIDE', percent: 25 }, { gas: 'METHANE / ARGON TRACE', percent: 10 }]
+                  : [{ gas: 'CARBON DIOXIDE', percent: 70 }, { gas: 'NITROGEN', percent: 25 }, { gas: 'SULFUR DIOXIDE / TRACE GASES', percent: 5 }]
+            };
+          }
+        }
+
+        const hasSurfaceIce = !isGasGiant && isBeyondFrostLine && Math.random() < 0.08;
+        const albedo = clampVal(
+          (isGasGiant ? 0.34 : hasSurfaceIce ? 0.42 : 0.2) + randomInRange(-0.06, 0.06),
+          0.05,
+          0.75
+        );
+        const greenhouseFactor = atmosphere
+          ? 1 + Math.min(0.3, atmosphere.pressureBar * 0.02 + Math.log10(1 + atmosphere.pressureBar) * 0.05)
+          : 1;
+        const radiativeTemperatureK = 278.5 * Math.pow(fluxEarth * (1 - albedo) / 0.7, 0.25);
+        const internalHeatTemperatureK = isGasGiant
+          ? 35 + 20 * Math.log10(Math.max(1, massEarth))
+          : 8 + 4 * Math.log10(1 + massEarth);
+        const surfaceTemperatureK = Math.pow(
+          Math.pow(radiativeTemperatureK, 4)
+            + Math.pow(internalHeatTemperatureK, 4)
+            + Math.pow(2.725, 4),
+          0.25
+        ) * greenhouseFactor;
+        const hasLiquidWater = !isGasGiant && surfaceTemperatureK >= 273 && surfaceTemperatureK <= 373
+          && atmosphere && atmosphere.pressureBar >= 0.006
+          && Math.random() < 0.005;
+        const composition = isGasGiant
+          ? 'No solid surface; hydrogen-helium fluid envelope with trace methane and ammonia'
+          : hasLiquidWater
+            ? 'Silicate rock, iron oxides, dry regolith, rare localized liquid water'
+            : hasSurfaceIce
+              ? 'Silicate and iron-rich rocky regolith with trace water ice (<1% by mass)'
+              : surfaceTemperatureK > 1000
+                ? 'Iron-rich silicate rock, refractory minerals, heat-fractured regolith'
+                : surfaceTemperatureK < 100
+                  ? 'Silicate and iron bedrock, frozen nitrogen/methane frost, dry regolith'
+              : star.kind === 'white-dwarf' || star.kind === 'compact'
+                ? 'Silicate rock, iron-nickel minerals, rocky/sandy impact-fragmented regolith'
+                : 'Basaltic and silicate rock, iron-nickel minerals, rocky/sandy regolith';
+        const gravityEarth = massEarth / (radiusEarth * radiusEarth);
+        const orbitalPeriodDays = 365.25 * Math.sqrt(Math.pow(orbitAU, 3) / star.massSolar);
+        const tidalLockBoundaryAU = 0.15 * Math.sqrt(star.massSolar / 0.2);
+        const tidalLockProbability = clampVal(Math.pow(tidalLockBoundaryAU / orbitAU, 3), 0.02, 0.95);
+        const rotationPeriodHours = Math.random() < tidalLockProbability
+          ? orbitalPeriodDays * 24
+          : randomLogRange(8, 48);
+        const dynamoProbability = clampVal(
+          0.5 + Math.log10(Math.max(0.03, massEarth)) * 0.2
+            - Math.log10(Math.max(1, rotationPeriodHours / 24)) * 0.2,
+          0.05,
+          0.9
+        );
+        const magneticFieldMicrotesla = Math.random() < dynamoProbability
+          ? Math.min(10000, 50 * Math.pow(massEarth, 0.35)
+            * Math.pow(24 / rotationPeriodHours, 0.4) * randomInRange(0.6, 1.4))
+          : 0;
+        const pressureBar = atmosphere ? atmosphere.pressureBar : 0;
+        // Approximate penetrating dose from stellar exposure with atmospheric and magnetic shielding.
+        const atmosphericShielding = 1 + pressureBar * 2;
+        const surfaceRadiationMSvDay = (
+          0.05 * Math.sqrt(fluxEarth) / atmosphericShielding
+            + 0.1 * highEnergyFluxWm2 / Math.sqrt(atmosphericShielding)
+        ) / Math.sqrt(1 + magneticFieldMicrotesla / 50);
+
+        return {
+          composition,
+          atmosphere,
+          surfaceTemperatureK,
+          albedo,
+          gravityEarth,
+          rotationPeriodHours,
+          magneticFieldMicrotesla,
+          stellarFluxEarth: fluxEarth,
+          stellarIrradianceWm2: 1361 * fluxEarth,
+          highEnergyFluxWm2,
+          surfaceRadiationMSvDay
+        };
+      }
+
+      function generateAsteroidFieldData(star, orbitAU, massEarth, fieldType) {
+        const density = Math.random() < 0.12 ? 'DENSE'
+          : Math.random() < 0.55 ? 'MODERATE' : 'SPARSE';
+        const largestFragmentsKm = clampVal(
+          1.5 * Math.pow(Math.max(1e-8, massEarth) / 1e-4, 0.18) * randomInRange(0.6, 1.4),
+          0.1,
+          500
+        );
+        const representativeRadiusKm = Math.max(0.01, largestFragmentsKm * 0.02);
+        const representativeMassKg = (4 / 3) * Math.PI * Math.pow(representativeRadiusKm * 1000, 3) * 2500;
+        const estimatedObjectCount = Math.min(1e12, Math.max(1, Math.round(
+          massEarth * 5.9722e24 / representativeMassKg
+        )));
+        return {
+          type: fieldType,
+          density,
+          estimatedMassEarth: massEarth,
+          estimatedObjectCount,
+          largestFragmentsKm: Number(largestFragmentsKm.toFixed(1)),
+          relativeVelocityKmS: Number((29.78 * Math.sqrt(star.massSolar / Math.max(0.02, orbitAU)) * randomInRange(0.08, 0.3)).toFixed(2)),
+          composition: orbitAU >= 2.7 * Math.sqrt(star.luminositySolar)
+            ? 'SILICATE / IRON-RICH WITH TRACE VOLATILES'
+            : 'SILICATE / IRON-RICH',
+          resourcePotential: density === 'DENSE' ? 'HIGH' : density === 'MODERATE' ? 'MODERATE' : 'LOW',
+          navigationHazard: density === 'DENSE' ? 'SEVERE' : density === 'MODERATE' ? 'ELEVATED' : 'LOW'
+        };
       }
 
       function sampleStarMass(profile) {
@@ -1664,15 +1878,20 @@
 
       function getSystemZoneColor(zone) {
         if (zone.extreme) return 'rgba(190, 120, 255, 0.95)';
+        if (zone.category === 'ASTEROID BELT' || zone.category === 'DEBRIS BELT' || zone.category === 'DEBRIS FIELD') {
+          return zone.severity === 'DANGER' ? 'rgba(255, 190, 70, 0.9)' : 'rgba(255, 218, 112, 0.68)';
+        }
+        if (/RADIATION|MAGNETIC|RELATIVISTIC/.test(zone.category || '')) return 'rgba(210, 105, 255, 0.9)';
+        if (/HEAT|WIND|FLARE/.test(zone.category || '')) return 'rgba(255, 115, 65, 0.9)';
         if (zone.severity === 'DANGER') return 'rgba(255, 75, 75, 0.82)';
         if (zone.severity === 'CAUTION') return 'rgba(255, 174, 64, 0.78)';
         if (zone.category === 'GOLDILOCKS ZONE') return 'rgba(100, 230, 120, 0.78)';
-        if (zone.category === 'ASTEROID BELT') return 'rgba(255, 218, 112, 0.68)';
         return 'rgba(92, 225, 230, 0.68)';
       }
 
       function generateSystemZones(star, starBody, planets, layout) {
         const zones = [];
+        const remainingSolidMassEarth = Math.max(0, Number(layout.remainingSolidMassEarth) || 0);
         const addZone = (zone) => {
           zones.push({ id: `ZONE-${zones.length + 1}`, ...zone });
         };
@@ -1884,13 +2103,15 @@
         );
         const beltInnerAU = beltCenterAU * 0.88;
         const beltOuterAU = Math.min(layout.outerAU, beltCenterAU * 1.12);
-        const asteroidBeltProbability = star.kind === 'main-sequence' ? 0.65
+        const asteroidBeltProbability = (star.kind === 'main-sequence' ? 0.65
           : star.kind === 'brown-dwarf' ? 0.4
             : star.kind === 'red-giant' ? 0.45
               : star.kind === 'red-supergiant' ? 0.2
                 : star.kind === 'white-dwarf' ? 0.15
-                  : star.kind === 'compact' ? 0.1 : 0;
-        if (Math.random() < asteroidBeltProbability) {
+                  : star.kind === 'compact' ? 0.1 : 0)
+          * clampVal(remainingSolidMassEarth / 0.1, 0, 1);
+        if (remainingSolidMassEarth > 0 && Math.random() < asteroidBeltProbability) {
+          const beltMassEarth = remainingSolidMassEarth * randomInRange(0.03, 0.15);
           addZone({
             shape: 'annulus',
             centerBodyId: starBody.id,
@@ -1900,16 +2121,18 @@
             ascendingNode: layout.diskAscendingNode,
             category: 'ASTEROID BELT',
             label: `DANGER: ${star.name} HIGH-DEBRIS ASTEROID BELT`,
-            severity: 'DANGER'
+            severity: 'DANGER',
+            asteroidField: generateAsteroidFieldData(star, beltCenterAU, beltMassEarth, 'PRIMORDIAL ASTEROID BELT')
           });
         }
 
-        const gapBeltProbability = star.kind === 'main-sequence' ? 0.25
+        const gapBeltProbability = (star.kind === 'main-sequence' ? 0.25
           : star.kind === 'brown-dwarf' ? 0.15
             : star.kind === 'red-giant' ? 0.18
               : star.kind === 'red-supergiant' ? 0.08
                 : star.kind === 'white-dwarf' ? 0.08
-                  : star.kind === 'compact' ? 0.05 : 0;
+                  : star.kind === 'compact' ? 0.05 : 0)
+          * clampVal(remainingSolidMassEarth / 0.1, 0, 1);
         for (let i = 0; i < planets.length - 1; i++) {
           if (Math.random() >= gapBeltProbability) continue;
           const innerPlanet = planets[i];
@@ -1917,6 +2140,7 @@
           const beltInnerAU = (innerPlanet.orbit.a / AU_U) * (1 + innerPlanet.orbit.e) * 1.15;
           const beltOuterAU = (outerPlanet.orbit.a / AU_U) * (1 - outerPlanet.orbit.e) * 0.85;
           if (beltOuterAU <= beltInnerAU * 1.15) continue;
+          const gapBeltCenterAU = (beltInnerAU + beltOuterAU) * 0.5;
           addZone({
             shape: 'annulus',
             centerBodyId: starBody.id,
@@ -1926,7 +2150,13 @@
             ascendingNode: layout.diskAscendingNode,
             category: 'DEBRIS BELT',
             label: `DANGER: ${star.name} INTERPLANETARY DEBRIS BELT`,
-            severity: 'DANGER'
+            severity: 'DANGER',
+            asteroidField: generateAsteroidFieldData(
+              star,
+              gapBeltCenterAU,
+              remainingSolidMassEarth * randomInRange(0.002, 0.01),
+              'INTERPLANETARY DEBRIS BELT'
+            )
           });
         }
 
@@ -1935,7 +2165,7 @@
           ...planets.map((planet) => (planet.orbit.a / AU_U) * (1 + planet.orbit.e) * 1.08)
         );
         const debrisOuterAU = layout.outerAU * 0.98;
-        if (debrisOuterAU > debrisInnerAU * 1.05) {
+        if (remainingSolidMassEarth > 0 && debrisOuterAU > debrisInnerAU * 1.05) {
           addZone({
             shape: 'annulus',
             centerBodyId: starBody.id,
@@ -1945,15 +2175,25 @@
             ascendingNode: layout.diskAscendingNode,
             category: 'DEBRIS FIELD',
             label: `DANGER: ${star.name} OUTER DEBRIS FIELD`,
-            severity: 'DANGER'
+            severity: 'DANGER',
+            asteroidField: generateAsteroidFieldData(
+              star,
+              (debrisInnerAU + debrisOuterAU) * 0.5,
+              remainingSolidMassEarth * randomInRange(0.03, 0.15),
+              'OUTER DEBRIS FIELD'
+            )
           });
         }
 
         planets.forEach((planet) => {
+          const atmosphere = planet.planetary && planet.planetary.atmosphere;
+          if (!atmosphere) return;
           addZone({
             shape: 'sphere',
             centerBodyId: planet.id,
-            radius: planet.radius * (planet.planetClass === 'GAS GIANT' ? 1.2 : 1.08),
+            radius: planet.radius * (planet.planetClass === 'GAS GIANT'
+              ? 1.2
+              : 1.03 + Math.min(0.15, Math.log10(1 + atmosphere.pressureBar) * 0.045)),
             category: 'ATMOSPHERE',
             label: `${planet.name} ATMOSPHERE`,
             severity: 'INFO'
@@ -2011,16 +2251,25 @@
           ? randomLogRange(1e-8, 1e-4)
           : star.kind === 'wolf-rayet'
             ? randomLogRange(1e-7, 1e-3)
+            : star.kind === 'red-giant' || star.kind === 'red-supergiant'
+              ? randomLogRange(1e-5, 1e-3)
             : star.kind === 'brown-dwarf'
               ? randomLogRange(0.001, 0.03)
-              : randomLogRange(0.005, 0.05);
+              : randomLogRange(0.005, 0.03);
         const diskMassEarth = (star.massSolar * solarMassKg * diskFraction) / earthMassKg;
-        const solidFraction = randomInRange(0.01, 0.03);
+        const solidFraction = star.kind === 'main-sequence' && star.massSolar > 8
+          ? randomInRange(0.005, 0.015)
+          : star.kind === 'brown-dwarf' || star.kind === 'red-giant' || star.kind === 'red-supergiant'
+            ? randomInRange(0.005, 0.02)
+            : randomInRange(0.01, 0.025);
         const solidMassEarth = diskMassEarth * solidFraction;
-        const desiredCount = Math.floor(randomInRange(5, 11));
-        const minSolidMassEarth = star.kind === 'compact' || star.kind === 'black-hole' ? 0.02 : 0.01;
-        const possibleCount = solidMassEarth >= minSolidMassEarth
-          ? Math.min(desiredCount, Math.max(1, Math.floor(solidMassEarth / minSolidMassEarth)))
+        const planetSolidBudgetEarth = solidMassEarth * randomInRange(0.65, 0.9);
+        const desiredCount = Math.floor(star.kind === 'main-sequence'
+          ? randomInRange(4, 10)
+          : star.kind === 'brown-dwarf' ? randomInRange(2, 6) : randomInRange(1, 5));
+        const minSolidMassEarth = star.kind === 'compact' || star.kind === 'black-hole' ? 0.02 : 0.05;
+        const possibleCount = planetSolidBudgetEarth >= minSolidMassEarth
+          ? Math.min(desiredCount, Math.max(1, Math.floor(planetSolidBudgetEarth / minSolidMassEarth)))
           : 0;
         const frostLineAU = Math.max(0.03, 2.7 * Math.sqrt(star.luminositySolar));
         const innerAU = Math.max(0.03, 0.3 * Math.sqrt(Math.max(0.0001, star.luminositySolar)));
@@ -2036,7 +2285,7 @@
             orbitSlots.push(Math.min(outerAU, innerAU * Math.exp(logOrbitSpan * fraction)));
           }
         }
-        const weights = Array.from({ length: orbitSlots.length }, () => randomLogRange(0.25, 4));
+        const weights = Array.from({ length: orbitSlots.length }, () => randomLogRange(0.5, 2));
         const totalWeight = weights.reduce((sum, weight) => sum + weight, 0) || 1;
         const hasStrongMagneticField = star.type === 'pulsar' || star.type === 'magnetar';
         const diskInclination = star.kind === 'compact'
@@ -2056,17 +2305,18 @@
 
         let planetNumber = 0;
         const generatedPlanets = [];
+        let formedSolidMassEarth = 0;
         orbitSlots.forEach((orbitAU, index) => {
           const share = weights[index] / totalWeight;
           const allocatedDiskEarth = diskMassEarth * share;
-          const allocatedSolidEarth = solidMassEarth * share;
+          const allocatedSolidEarth = planetSolidBudgetEarth * share;
           const diskLifetimeFactor = Math.min(1, 2 / Math.sqrt(star.massSolar));
           const canAccreteGas = orbitAU >= frostLineAU
             && allocatedSolidEarth >= 5
             && Math.random() < (star.kind === 'wolf-rayet' ? 0.08 : 0.38 * diskLifetimeFactor);
           const massEarth = canAccreteGas
             ? Math.min(allocatedDiskEarth, allocatedSolidEarth * randomInRange(10, 100))
-            : allocatedSolidEarth;
+            : Math.min(allocatedSolidEarth, 5);
           if (massEarth < minSolidMassEarth) return;
 
           const isGasGiant = canAccreteGas && massEarth >= 10;
@@ -2088,6 +2338,7 @@
             radius: (earthRadiusKm * radiusEarth) / 1000,
             bodyType: 'planet',
             planetClass,
+            planetary: generatePlanetaryProperties(star, orbitAU, massEarth, radiusEarth, isGasGiant, frostLineAU),
             orbit: {
               a,
               e: eccentricity,
@@ -2099,17 +2350,22 @@
               parent: sun
             }
           });
-          if (generatedPlanet) generatedPlanets.push(generatedPlanet);
+          if (generatedPlanet) {
+            generatedPlanets.push(generatedPlanet);
+            formedSolidMassEarth += canAccreteGas ? allocatedSolidEarth : massEarth;
+          }
         });
 
+        const remainingSolidMassEarth = Math.max(0, solidMassEarth - formedSolidMassEarth);
         const zones = generateSystemZones(star, sun, generatedPlanets, {
           innerAU,
           outerAU,
           frostLineAU,
+          remainingSolidMassEarth,
           diskInclination,
           diskAscendingNode
         });
-        OSState.ship.selectedNavBodyId = sun.id;
+        OSState.ship.selectedNavBodyId = generatedPlanets.length ? generatedPlanets[0].id : sun.id;
         updateBodiesAt(OSState.bodies, 0);
         notifyBodiesChanged();
         return {
@@ -2129,11 +2385,64 @@
         OSState.manualPrecisionZones.length = 0;
         OSState.systemZones = [];
         OSState.generatedStar = null;
-        const add = (name, gmM3S2, radiusKm, orbit) => addBody({
+        const add = (name, gmM3S2, radiusKm, orbit, planetary) => addBody({
           x: 0, y: 0, z: 0, mass: gmM3S2 / G_CONST, gmM3S2, radius: radiusKm / 1000,
-          name, orbit, isStar: name === 'SUN', bodyType: name === 'SUN' ? 'star' : 'planet'
+          name, orbit, planetary,
+          planetClass: name === 'SUN' ? null
+            : ['JUPITER', 'SATURN', 'URANUS', 'NEPTUNE'].includes(name) ? 'GAS GIANT' : 'TERRESTRIAL',
+          isStar: name === 'SUN', bodyType: name === 'SUN' ? 'star' : 'planet'
         });
         const sun = add('SUN', SUN_GM, 695700, null);
+        const solarPlanetaryData = {
+          MERCURY: {
+            composition: 'Iron-rich core, silicate mantle, volatile-poor crust',
+            resourceTags: ['IRON', 'SILICATES', 'VOLATILES'],
+            atmosphere: { pressureBar: 1e-14, composition: [{ gas: 'OXYGEN / SODIUM / HYDROGEN EXOSPHERE', percent: 100 }] },
+            surfaceTemperatureK: 440, albedo: 0.088, magneticFieldMicrotesla: 0.3, rotationPeriodHours: 1407.6
+          },
+          VENUS: {
+            composition: 'Basaltic silicate crust, iron-rich core',
+            resourceTags: ['SILICATES', 'IRON', 'SULFUR'],
+            atmosphere: { pressureBar: 92, composition: [{ gas: 'CARBON DIOXIDE', percent: 96.5 }, { gas: 'NITROGEN', percent: 3.5 }] },
+            surfaceTemperatureK: 737, albedo: 0.75, magneticFieldMicrotesla: 0, rotationPeriodHours: -5832.5
+          },
+          EARTH: {
+            composition: 'Iron-nickel core, silicate mantle, oceanic and continental crust',
+            resourceTags: ['WATER', 'SILICATES', 'IRON'],
+            atmosphere: { pressureBar: 1.013, composition: [{ gas: 'NITROGEN', percent: 78 }, { gas: 'OXYGEN', percent: 21 }, { gas: 'ARGON / TRACE', percent: 1 }] },
+            surfaceTemperatureK: 288, albedo: 0.306, magneticFieldMicrotesla: 50, rotationPeriodHours: 23.934
+          },
+          MARS: {
+            composition: 'Basaltic silicate crust, iron oxides, metallic core',
+            resourceTags: ['WATER ICE', 'IRON OXIDES', 'SILICATES'],
+            atmosphere: { pressureBar: 0.006, composition: [{ gas: 'CARBON DIOXIDE', percent: 95 }, { gas: 'NITROGEN / ARGON', percent: 5 }] },
+            surfaceTemperatureK: 210, albedo: 0.25, magneticFieldMicrotesla: 0, rotationPeriodHours: 24.623
+          },
+          JUPITER: {
+            composition: 'No solid surface; hydrogen-helium fluid envelope over a probable heavy-element core',
+            resourceTags: ['HYDROGEN', 'HELIUM', 'AMMONIA', 'WATER'],
+            atmosphere: { pressureBar: 1000, composition: [{ gas: 'HYDROGEN', percent: 90 }, { gas: 'HELIUM', percent: 10 }] },
+            surfaceTemperatureK: 165, albedo: 0.34, magneticFieldMicrotesla: 428, rotationPeriodHours: 9.925
+          },
+          SATURN: {
+            composition: 'No solid surface; hydrogen-helium fluid envelope over a diffuse rocky/icy core',
+            resourceTags: ['HYDROGEN', 'HELIUM', 'AMMONIA', 'WATER ICE'],
+            atmosphere: { pressureBar: 1000, composition: [{ gas: 'HYDROGEN', percent: 96 }, { gas: 'HELIUM', percent: 3 }, { gas: 'METHANE / TRACE', percent: 1 }] },
+            surfaceTemperatureK: 134, albedo: 0.34, magneticFieldMicrotesla: 21, rotationPeriodHours: 10.656
+          },
+          URANUS: {
+            composition: 'No solid surface; water-ammonia-methane fluid beneath a hydrogen-helium envelope',
+            resourceTags: ['WATER ICE', 'METHANE', 'AMMONIA'],
+            atmosphere: { pressureBar: 1000, composition: [{ gas: 'HYDROGEN', percent: 83 }, { gas: 'HELIUM', percent: 15 }, { gas: 'METHANE', percent: 2 }] },
+            surfaceTemperatureK: 76, albedo: 0.30, magneticFieldMicrotesla: 23, rotationPeriodHours: -17.24
+          },
+          NEPTUNE: {
+            composition: 'No solid surface; water-ammonia-methane fluid beneath a hydrogen-helium envelope',
+            resourceTags: ['WATER ICE', 'METHANE', 'AMMONIA'],
+            atmosphere: { pressureBar: 1000, composition: [{ gas: 'HYDROGEN', percent: 80 }, { gas: 'HELIUM', percent: 19 }, { gas: 'METHANE', percent: 1 }] },
+            surfaceTemperatureK: 72, albedo: 0.29, magneticFieldMicrotesla: 14, rotationPeriodHours: 16.11
+          }
+        };
         const planets = [
           // name, a[AU], GM[m^3/s^2], radius[km], mean longitude at t=0 [deg]
           ['MERCURY', 0.38710, 2.2032e13, 2439.7, 252.25],
@@ -2149,7 +2458,7 @@
         const parentBodies = new Map([['SUN', sun]]);
         planets.forEach(([name, aAu, gm, rKm, L0]) => {
           const a = aAu * AU_U;
-          const b = add(name, gm, rKm, { a, theta0: L0 * DEG2RAD, n: Math.sqrt(muSun / (a * a * a)), parent: sun });
+          const b = add(name, gm, rKm, { a, theta0: L0 * DEG2RAD, n: Math.sqrt(muSun / (a * a * a)), parent: sun }, solarPlanetaryData[name]);
           parentBodies.set(name, b);
         });
         JPL_MOON_ELEMENTS.forEach(([planetName, moonName, aKm, eccentricity, argPeriapsisDeg, meanAnomalyDeg, inclinationDeg, ascendingNodeDeg, periodDays]) => {
@@ -2183,6 +2492,17 @@
         });
         OSState.systemZones = [
           ...generateExtremeHazardZones(OSState.bodies),
+          ...OSState.bodies.filter((body) => body && body.planetary && body.planetary.atmosphere).map((body) => ({
+            id: `SOL-ATMOSPHERE-${body.id}`,
+            shape: 'sphere',
+            centerBodyId: body.id,
+            radius: body.radius * (body.planetClass === 'GAS GIANT'
+              ? 1.2
+              : 1.03 + Math.min(0.15, Math.log10(1 + body.planetary.atmosphere.pressureBar) * 0.045)),
+            category: 'ATMOSPHERE',
+            label: `${body.name} ATMOSPHERE`,
+            severity: 'INFO'
+          })),
           {
             id: 'SOL-ASTEROID-BELT',
             shape: 'annulus',
@@ -2193,7 +2513,8 @@
             ascendingNode: 0,
             category: 'ASTEROID BELT',
             label: 'DANGER: SOL MAIN ASTEROID BELT',
-            severity: 'DANGER'
+            severity: 'DANGER',
+            asteroidField: generateAsteroidFieldData({ massSolar: 1 }, 2.7, 0.0005, 'MAIN ASTEROID BELT')
           },
           {
             id: 'SOL-KUIPER-BELT',
@@ -2205,7 +2526,8 @@
             ascendingNode: 0,
             category: 'DEBRIS BELT',
             label: 'DANGER: SOL KUIPER-BELT DEBRIS FIELD',
-            severity: 'DANGER'
+            severity: 'DANGER',
+            asteroidField: generateAsteroidFieldData({ massSolar: 1 }, 40, 0.03, 'KUIPER-BELT OBJECTS')
           }
         ];
         const earth = parentBodies.get('EARTH');
@@ -3825,6 +4147,14 @@
           defaultHeight: 430,
           mount: mountThrustersModule
         },
+        SatelliteBuilder: {
+          name: 'Satellite/Probe Builder',
+          description: '3D spacecraft layout, subsystem sizing, and engineering budgets',
+          listInProgList: true,
+          defaultWidth: 980,
+          defaultHeight: 740,
+          mount: window.IDAIIProgramModules.satelliteBuilder
+        },
         Qc: {
           name: 'Qc',
           description: 'Quick Commands Preset Launcher & Console Macro Deck',
@@ -3837,7 +4167,7 @@
 
       const PROGRAM_LOOKUP = {};
       Object.keys(PROGRAM_REGISTRY).forEach((key) => {
-        PROGRAM_LOOKUP[key.toLowerCase()] = PROGRAM_REGISTRY[key];
+        PROGRAM_LOOKUP[key.toLowerCase()] = { ...PROGRAM_REGISTRY[key], key };
       });
 
       // GLOBAL MANUAL INPUT: keys work whether or not the Thrusters window is open.
@@ -3885,7 +4215,9 @@
         function detachBtn(btn) { Object.keys(bindings).forEach((k) => bindings[k].btns.delete(btn)); }
         function isTyping() {
           const a = document.activeElement;
-          return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable === true);
+          return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT'
+            || a.isContentEditable === true
+            || (typeof a.closest === 'function' && !!a.closest('.satellite-builder-root')));
         }
 
         window.addEventListener('keydown', (e) => {
@@ -5117,9 +5449,6 @@
         bodySel.title = 'Select a celestial body for maneuver guides, orbit planning, precision zones or tidal lock';
         bodySel.setAttribute('aria-label', 'Select maneuver target body');
 
-        const altLabel = document.createElement('span');
-        altLabel.textContent = 'ALT(u)';
-
         const altInput = document.createElement('input');
         altInput.type = 'number';
         altInput.min = '0.01';
@@ -5127,14 +5456,22 @@
         altInput.step = 'any';
         altInput.value = '1';
         altInput.className = 'navmap-reps-input';
-        altInput.title = "Altitude above the target body's surface, in u; used for the orbit plan or gravity-assist periapsis";
-        altInput.setAttribute('aria-label', 'Target altitude');
+        altInput.title = "Target altitude above the selected body's surface for ORBIT PLAN, in u";
+        altInput.setAttribute('aria-label', 'Orbit plan target altitude');
 
         const orbitPlanBtn = document.createElement('button');
         orbitPlanBtn.type = 'button';
         orbitPlanBtn.className = 'navmap-small-btn orbit-btn';
         orbitPlanBtn.textContent = 'ORBIT PLAN';
         orbitPlanBtn.title = 'Plan a circular orbit at the selected altitude using the existing orbit planner';
+
+        const orbitalAltitudeLabel = document.createElement('span');
+        orbitalAltitudeLabel.textContent = 'ORBIT ALT(u)';
+        const orbitalAltitudeBox = document.createElement('div');
+        orbitalAltitudeBox.className = 'navmap-reps-box';
+        orbitalAltitudeBox.appendChild(orbitalAltitudeLabel);
+        orbitalAltitudeBox.appendChild(altInput);
+        orbitalAltitudeBox.style.display = 'none';
 
         const horizonLabel = document.createElement('span');
         horizonLabel.textContent = 'ENCOUNTER HORIZON';
@@ -5174,14 +5511,13 @@
         tidalLockBtn.textContent = 'TIDAL LOCK';
 
         astrogBox.appendChild(bodySel);
-        astrogBox.appendChild(altLabel);
-        astrogBox.appendChild(altInput);
         astrogBox.appendChild(orbitPlanBtn);
 
         const encounterBox = document.createElement('div');
         encounterBox.className = 'navmap-reps-box';
         encounterBox.appendChild(horizonLabel);
         encounterBox.appendChild(encounterHorizonInput);
+        encounterBox.style.display = 'none';
 
         const precisionZoneBox = document.createElement('div');
         precisionZoneBox.className = 'navmap-reps-box';
@@ -5219,14 +5555,21 @@
         zoneToggleBtn.title = 'Toggle hazard-zone visibility controls';
         zoneToggleBtn.setAttribute('aria-expanded', 'false');
 
+        const bodyInfoToggleBtn = document.createElement('button');
+        bodyInfoToggleBtn.type = 'button';
+        bodyInfoToggleBtn.className = 'navmap-small-btn selected';
+        bodyInfoToggleBtn.textContent = 'BODY INFO';
+        bodyInfoToggleBtn.title = 'Show or hide the selected body survey';
+        bodyInfoToggleBtn.setAttribute('aria-expanded', 'true');
+
         astrogBox.appendChild(tidalLockBtn);
         cameraControls.appendChild(cameraFocusLabel);
         cameraControls.appendChild(cameraFocusSelect);
         cameraControls.appendChild(recenterBtn);
+        cameraControls.appendChild(bodyInfoToggleBtn);
         cameraControls.appendChild(zoneToggleBtn);
         cameraControls.appendChild(pauseBanner);
         categoryControls.appendChild(astrogBox);
-        categoryControls.appendChild(encounterBox);
         categoryControls.appendChild(precisionZoneBox);
         categoryControls.appendChild(repsBox);
         topControls.appendChild(cameraControls);
@@ -5243,6 +5586,207 @@
         const hiddenSystemZoneIds = new Set();
         const hiddenSystemZoneNameIds = new Set();
         let zoneControlSignature = '';
+
+        const bodyInfoPanel = document.createElement('div');
+        bodyInfoPanel.className = 'navmap-body-panel active';
+        const bodyInfoTitle = document.createElement('div');
+        bodyInfoTitle.className = 'navmap-body-panel-title';
+        bodyInfoTitle.textContent = 'CELESTIAL BODY SURVEY';
+        const bodyInfoContent = document.createElement('div');
+        bodyInfoPanel.appendChild(bodyInfoTitle);
+        bodyInfoPanel.appendChild(bodyInfoContent);
+        viewport.appendChild(bodyInfoPanel);
+
+        const refreshBodyInfo = () => {
+          const body = OSState.bodies.find((item) => item && item.id === (Number(bodySel.value) || OSState.ship.selectedNavBodyId));
+          if (!body) {
+            bodyInfoTitle.textContent = 'CELESTIAL BODY SURVEY';
+            bodyInfoContent.textContent = 'NO BODY SELECTED';
+            return;
+          }
+          const massKg = Number(body.mass);
+          const radiusKm = Number(body.radius) * 1000;
+          const radiusM = radiusKm * 1000;
+          const surfaceGravity = radiusM > 0 ? G_CONST * massKg / (radiusM * radiusM) : NaN;
+          const planetary = body.planetary || null;
+          const atmosphere = planetary && planetary.atmosphere;
+          const solarOrbit = body.orbit && body.orbit.parent && body.orbit.parent.isStar
+            ? body.orbit.a / AU_U
+            : NaN;
+          const stellarFluxEarth = Number.isFinite(planetary && planetary.stellarFluxEarth)
+            ? planetary.stellarFluxEarth
+            : Number.isFinite(solarOrbit) && body.orbit.parent.name === 'SUN'
+              ? 1 / Math.pow(solarOrbit, 2)
+              : NaN;
+          const stellarIrradianceWm2 = Number.isFinite(planetary && planetary.stellarIrradianceWm2)
+            ? planetary.stellarIrradianceWm2
+            : Number.isFinite(stellarFluxEarth) ? 1361 * stellarFluxEarth : NaN;
+          const pressureBar = body.planetClass === 'GAS GIANT'
+            ? 1
+            : atmosphere ? Number(atmosphere.pressureBar) : 0;
+          const magneticFieldMicrotesla = Number.isFinite(planetary && planetary.magneticFieldMicrotesla)
+            ? planetary.magneticFieldMicrotesla
+            : NaN;
+          const highEnergyFluxWm2 = Number.isFinite(planetary && planetary.highEnergyFluxWm2)
+            ? planetary.highEnergyFluxWm2
+            : Number.isFinite(stellarIrradianceWm2) ? stellarIrradianceWm2 * 1e-5 : NaN;
+          const surfaceRadiationMSvDay = Number.isFinite(planetary && planetary.surfaceRadiationMSvDay)
+            ? planetary.surfaceRadiationMSvDay
+            : Number.isFinite(stellarFluxEarth) && Number.isFinite(highEnergyFluxWm2)
+              ? (0.5 * Math.sqrt(stellarFluxEarth) + 0.1 * highEnergyFluxWm2)
+                * Math.exp(-Math.min(50, pressureBar * 4.2))
+                / Math.sqrt(1 + (Number.isFinite(magneticFieldMicrotesla) ? magneticFieldMicrotesla : 0) / 50)
+              : NaN;
+          const atmosphericPressureKPa = body.planetClass === 'GAS GIANT'
+            ? 100
+            : Number.isFinite(pressureBar) ? pressureBar * 100 : NaN;
+          const orbitalPeriodDays = body.orbit && Number(body.orbit.n) > 0
+            ? 2 * Math.PI / body.orbit.n / 86400
+            : NaN;
+          const rotationPeriodHours = Number.isFinite(planetary && planetary.rotationPeriodHours)
+            ? planetary.rotationPeriodHours
+            : NaN;
+          const atmosphereComposition = atmosphere && Array.isArray(atmosphere.composition)
+            ? atmosphere.composition.map((gas) => `${gas.gas} ${gas.percent}%`).join(', ')
+            : 'NONE DETECTED';
+          const surfaceComposition = planetary
+            ? planetary.composition || 'NOT SURVEYED'
+            : 'NOT SURVEYED';
+          const formatRangeDelta = (value, min, max, unit) => {
+            if (!Number.isFinite(value)) return 'N/A';
+            if (value < min) return `-${(min - value).toPrecision(3)} ${unit} below range`;
+            if (value > max) return `+${(value - max).toPrecision(3)} ${unit} above range`;
+            return 'IN RANGE';
+          };
+          const gasComposition = atmosphere && Array.isArray(atmosphere.composition)
+            ? atmosphere.composition
+            : [];
+          const gasPercent = (gasName) => gasComposition.reduce((total, gas) => {
+            if (!gas || !String(gas.gas).includes(gasName)) return total;
+            const percent = Number(gas.percent);
+            return Number.isFinite(percent) ? total + percent : total;
+          }, 0);
+          const oxygenPartialPressureKPa = atmosphericPressureKPa * gasPercent('OXYGEN') / 100;
+          const carbonDioxidePartialPressureKPa = atmosphericPressureKPa * gasPercent('CARBON DIOXIDE') / 100;
+          const toxicGasDetected = gasComposition.some((gas) =>
+            gas && Number(gas.percent) > 0 && /SODIUM|SULFUR DIOXIDE|AMMONIA/.test(String(gas.gas))
+          );
+          const oxygenMargin = formatRangeDelta(oxygenPartialPressureKPa, 16, 30, 'kPa');
+          const carbonDioxideMargin = !Number.isFinite(carbonDioxidePartialPressureKPa)
+            ? 'N/A'
+            : carbonDioxidePartialPressureKPa > 0.5
+              ? `+${(carbonDioxidePartialPressureKPa - 0.5).toPrecision(3)} kPa above limit`
+              : 'IN RANGE';
+          const breathableAtmosphere = oxygenMargin === 'IN RANGE'
+            && atmosphericPressureKPa >= 33
+            && atmosphericPressureKPa <= 200
+            && carbonDioxidePartialPressureKPa <= 0.5
+            && !toxicGasDetected;
+          const hasSolidSurface = !isStarBody(body)
+            && body.planetClass !== 'GAS GIANT'
+            && !/NO SOLID SURFACE/i.test(surfaceComposition);
+          const orbitalPeriodRangeDays = Number.isFinite(orbitalPeriodDays)
+            && Number.isFinite(stellarFluxEarth)
+            && body.orbit && body.orbit.parent && body.orbit.parent.isStar
+            ? {
+              min: orbitalPeriodDays * Math.pow(stellarFluxEarth / 1.7, 0.75),
+              max: orbitalPeriodDays * Math.pow(stellarFluxEarth / 0.35, 0.75)
+            }
+            : null;
+          const lines = [
+            'HUMAN SURVIVAL SCREEN (approximate, not medical limits): - below, + above. Ranges: 0.3-2 g; 260-323 K; <=0.1 mSv/day; 33-200 kPa; 0.35-1.7 x Earth flux; O2 16-30 kPa; CO2 <=0.5 kPa. N/A means no independent limit.',
+            `CLASS: ${body.planetClass || String(body.bodyType || 'BODY').toUpperCase()}${isStarBody(body)
+              ? ' [N/A: stellar body]'
+              : hasSolidSurface ? ' [SOLID SURFACE]' : ' [NO SOLID SURFACE]'}`,
+            `GRAVITY: ${Number.isFinite(surfaceGravity)
+              ? `${(surfaceGravity / 9.80665).toFixed(3)} g [${formatRangeDelta(surfaceGravity / 9.80665, 0.3, 2, 'g')}]`
+              : 'N/A'}`,
+            `ALBEDO: ${Number.isFinite(planetary && planetary.albedo)
+              ? `${(planetary.albedo * 100).toFixed(1)}% [N/A: reflected in surface temperature]`
+              : 'N/A'}`,
+            `SURFACE TEMPERATURE: ${Number.isFinite(planetary && planetary.surfaceTemperatureK)
+              ? `${planetary.surfaceTemperatureK.toFixed(1)} K${body.planetClass === 'GAS GIANT' ? ' (cloud-top reference)' : ''} [${formatRangeDelta(planetary.surfaceTemperatureK, 260, 323, 'K')}]`
+              : 'N/A'}`,
+            `SURFACE RADIATION: ${Number.isFinite(surfaceRadiationMSvDay)
+              ? `${surfaceRadiationMSvDay.toPrecision(3)} mSv/day (estimated${body.planetClass === 'GAS GIANT' ? ', 1-bar level' : ''}) [${formatRangeDelta(surfaceRadiationMSvDay, 0, 0.1, 'mSv/day')}]`
+              : 'N/A'}`,
+            `ATMOSPHERIC PRESSURE: ${Number.isFinite(atmosphericPressureKPa)
+              ? `${atmosphericPressureKPa.toPrecision(4)} kPa${body.planetClass === 'GAS GIANT' ? ' (1-bar reference level)' : ''} [${formatRangeDelta(atmosphericPressureKPa, 33, 200, 'kPa')}]`
+              : 'N/A'}`,
+            `ATMOSPHERIC COMPOSITION: ${atmosphereComposition} [O2 ${oxygenMargin}; CO2 ${carbonDioxideMargin}; ${breathableAtmosphere ? 'BREATHABLE MIX' : 'NOT BREATHABLE'}${toxicGasDetected ? '; TOXIC/REACTIVE GASES DETECTED' : ''}]`,
+            `SURFACE COMPOSITION: ${surfaceComposition} [${isStarBody(body)
+              ? 'N/A: stellar body'
+              : hasSolidSurface
+                ? /WATER|ICE/i.test(surfaceComposition) ? 'SOLID SURFACE; WATER/ICE INDICATED' : 'SOLID SURFACE; WATER/ICE NOT INDICATED'
+                : 'NO SOLID SURFACE'}]`,
+            `STELLAR IRRADIANCE: ${Number.isFinite(stellarIrradianceWm2)
+              ? `${stellarIrradianceWm2.toPrecision(4)} W/m^2 [${formatRangeDelta(stellarIrradianceWm2, 1361 * 0.35, 1361 * 1.7, 'W/m^2')}]`
+              : 'N/A'}`,
+            `STELLAR FLUX: ${Number.isFinite(stellarFluxEarth)
+              ? `${stellarFluxEarth.toPrecision(4)} x Earth [${formatRangeDelta(stellarFluxEarth, 0.35, 1.7, 'x Earth')}]`
+              : 'N/A'}`,
+            `MASS: ${Number.isFinite(massKg)
+              ? `${massKg.toExponential(4)} kg [N/A: no independent human-survival limit]`
+              : 'N/A'}`,
+            `RADIUS: ${Number.isFinite(radiusKm)
+              ? `${radiusKm.toLocaleString(undefined, { maximumFractionDigits: 1 })} km [N/A: no independent human-survival limit]`
+              : 'N/A'}`,
+            `ROTATIONAL PERIOD: ${Number.isFinite(rotationPeriodHours)
+              ? `${(Math.abs(rotationPeriodHours) / 24).toFixed(3)} days (${Math.abs(rotationPeriodHours).toFixed(1)} hours)${rotationPeriodHours < 0 ? ' (retrograde)' : ''} [N/A: effects assessed by surface temperature]`
+              : 'N/A'}`,
+            `ORBITAL PERIOD: ${Number.isFinite(orbitalPeriodDays)
+              ? `${orbitalPeriodDays.toFixed(2)} days${body.bodyType === 'planet' || (body.orbit.parent && body.orbit.parent.isStar)
+                ? ` (${(orbitalPeriodDays / 365.25).toPrecision(4)} Earth years)`
+                : ''}${orbitalPeriodRangeDays
+                ? ` [${formatRangeDelta(orbitalPeriodDays, orbitalPeriodRangeDays.min, orbitalPeriodRangeDays.max, 'days')}]`
+                : ' [N/A: no stellar orbit/flux range]' }`
+              : 'N/A'}`,
+            `MAGNETIC FIELD: ${Number.isFinite(magneticFieldMicrotesla)
+              ? `${magneticFieldMicrotesla.toPrecision(4)} μT (estimated) [N/A: shielding reflected in radiation]`
+              : 'N/A'}`
+          ];
+          bodyInfoTitle.textContent = body.name;
+          bodyInfoContent.textContent = '';
+          lines.forEach((line, index) => {
+            const row = document.createElement('div');
+            row.className = 'navmap-body-stat';
+            const annotationStart = line.lastIndexOf(' [');
+            if (index === 0) {
+              row.classList.add('navmap-body-info-note');
+              row.textContent = line;
+            } else if (annotationStart >= 0 && line.endsWith(']')) {
+              const status = line.slice(annotationStart + 2, -1);
+              const statusClass = status.includes('NOT BREATHABLE')
+                || status.includes('below range')
+                || status.includes('above range')
+                || status.includes('above limit')
+                || status.includes('NO SOLID SURFACE')
+                || status.includes('WATER/ICE NOT INDICATED')
+                ? 'out-of-range'
+                : status === 'IN RANGE'
+                  || status.includes('BREATHABLE MIX')
+                  || status === 'SOLID SURFACE'
+                  || status.includes('WATER/ICE INDICATED')
+                  ? 'in-range'
+                  : 'neutral';
+              row.appendChild(document.createTextNode(line.slice(0, annotationStart + 2)));
+              const statusElement = document.createElement('span');
+              statusElement.className = `navmap-body-stat-status ${statusClass}`;
+              statusElement.textContent = status;
+              row.appendChild(statusElement);
+              row.appendChild(document.createTextNode(']'));
+            } else {
+              row.textContent = line;
+            }
+            bodyInfoContent.appendChild(row);
+          });
+        };
+
+        bodyInfoToggleBtn.addEventListener('click', () => {
+          const isOpen = bodyInfoPanel.classList.toggle('active');
+          bodyInfoToggleBtn.classList.toggle('selected', isOpen);
+          bodyInfoToggleBtn.setAttribute('aria-expanded', String(isOpen));
+        });
 
         const onZoneToggle = () => {
           const isOpen = zonePanel.classList.toggle('active');
@@ -5337,13 +5881,20 @@
             row.appendChild(text);
             row.appendChild(visibilityLabel);
             row.appendChild(nameLabel);
+            if (zone.asteroidField) {
+              const field = zone.asteroidField;
+              const detail = document.createElement('span');
+              detail.className = 'navmap-zone-toggle-detail';
+              detail.textContent = `${field.type}: ${field.density} | ~${field.estimatedObjectCount.toExponential(1)} objects | mass ${field.estimatedMassEarth.toExponential(2)} M-Earth | ${field.composition} | resources ${field.resourcePotential} | nav hazard ${field.navigationHazard} | relative speed ${field.relativeVelocityKmS} km/s | fragments <= ${field.largestFragmentsKm} km`;
+              row.appendChild(detail);
+            }
             zonePanelRows.appendChild(row);
           }
         }
 
         function refreshBodyDropdown() {
           const bodies = OSState.bodies || [];
-          const prevVal = Number(bodySel.value) || OSState.ship.selectedNavBodyId || 0;
+          const prevVal = Number(OSState.ship.selectedNavBodyId) || Number(bodySel.value) || 0;
           bodySel.innerHTML = '';
 
           if (bodies.length === 0) {
@@ -5412,16 +5963,22 @@
             OSState.ship.tidalLockBodyId = id;
           }
           syncPrecisionZoneControls();
+          refreshBodyInfo();
           const node = getSelectedBurnNode();
-          if (node && node.guideType) configureSelectedNodeGuide(node.guideType);
+          const guideType = pendingNodeGuideSelection?.nodeId === node?.id
+            ? pendingNodeGuideSelection.guideType
+            : node?.guideType;
+          if (guideType) configureSelectedNodeGuide(guideType);
         };
         bodySel.addEventListener('change', onBodySelChange);
         OSState.bodyListeners.push(refreshBodyDropdown);
         OSState.bodyListeners.push(refreshSystemZoneControls);
         OSState.bodyListeners.push(refreshCameraFocusOptions);
+        OSState.bodyListeners.push(refreshBodyInfo);
         refreshBodyDropdown();
         refreshSystemZoneControls();
         refreshCameraFocusOptions();
+        refreshBodyInfo();
 
         function getSelectedTargetBody() {
           const id = Number(bodySel.value) || OSState.ship.selectedNavBodyId;
@@ -5490,6 +6047,7 @@
         nodeGuideSelect.style.flex = '1';
         nodeGuideSelect.setAttribute('aria-label', 'Selected node action');
         nodeGuideSelect.title = 'Choose a guided action for this placed node';
+        let pendingNodeGuideSelection = null;
         [
           ['burn', 'BURN NODE', 'Keep this as a normal manually configured burn.'],
           ['orbit-capture', 'ORBIT TRIGGER (GREEN)', "Circularize at this node's current radius and timing."],
@@ -5505,6 +6063,8 @@
         nodeGuideRow.appendChild(nodeGuideLabel);
         nodeGuideRow.appendChild(nodeGuideSelect);
         nodePanel.appendChild(nodeGuideRow);
+        nodePanel.appendChild(orbitalAltitudeBox);
+        nodePanel.appendChild(encounterBox);
 
         const chainStrip = document.createElement('div');
         chainStrip.className = 'navmap-chain-strip';
@@ -5648,9 +6208,13 @@
             if (idx === OSState.ship.selectedNodeIndex) {
               b.classList.add('selected');
             }
-            const prefix = n.guideType === 'gravity-assist' ? 'GA' : n.guideType === 'orbit-capture' ? 'OR' : n.guideType === 'encounter' ? 'E' : 'N';
+            const guideType = pendingNodeGuideSelection?.nodeId === n.id
+              ? pendingNodeGuideSelection.guideType
+              : n.guideType;
+            const prefix = guideType === 'gravity-assist' ? 'GA' : guideType === 'orbit-capture' ? 'OR' : guideType === 'encounter' ? 'E' : 'N';
             b.textContent = `${prefix}${idx + 1} (T+${getNodeRemaining(n).toFixed(1)}s)`;
             b.addEventListener('click', () => {
+              if (OSState.ship.selectedNodeIndex !== idx) pendingNodeGuideSelection = null;
               OSState.ship.selectedNodeIndex = idx;
               engageNodePauseFrameRate(OSState.ship);
               syncNodeInputsFromState();
@@ -5662,24 +6226,34 @@
         function syncNodeInputsFromState() {
           const nodes = normalizeBurnNodes(OSState.ship);
           const n = getSelectedBurnNode();
+          if (pendingNodeGuideSelection &&
+              (!n || pendingNodeGuideSelection.nodeId !== n.id)) {
+            pendingNodeGuideSelection = null;
+          }
           rebuildChainButtons();
           if (!n || nodes.length === 0) {
+            pendingNodeGuideSelection = null;
             nodePanel.classList.remove('active');
             nodeGuideSelect.value = 'burn';
+            orbitalAltitudeBox.style.display = 'none';
+            encounterBox.style.display = 'none';
             return;
           }
+          const guideType = pendingNodeGuideSelection?.guideType || n.guideType || 'burn';
           nodePanel.classList.add('active');
           const idx = OSState.ship.selectedNodeIndex;
-          const actionLabel = n.guideType === 'encounter'
+          const actionLabel = guideType === 'encounter'
             ? 'SOI ENCOUNTER'
-            : n.guideType === 'gravity-assist'
+            : guideType === 'gravity-assist'
               ? 'GRAVITY ASSIST'
-              : n.guideType === 'orbit-capture'
+              : guideType === 'orbit-capture'
                 ? 'ORBIT TRIGGER'
                 : 'BURN CHAIN';
           nodeTitle.textContent = `${actionLabel} // NODE ${idx + 1}/${nodes.length}`;
-          nodeGuideSelect.value = n.guideType || 'burn';
-          nodeTimeF.inp.disabled = n.guideType === 'encounter';
+          nodeGuideSelect.value = guideType;
+          orbitalAltitudeBox.style.display = guideType === 'orbit-capture' ? '' : 'none';
+          encounterBox.style.display = guideType === 'encounter' ? '' : 'none';
+          nodeTimeF.inp.disabled = guideType === 'encounter';
           nodeYawF.inp.value = String(n.yaw);
           nodePitchF.inp.value = String(n.pitch);
           nodeDurF.inp.value = String(n.burnDuration);
@@ -5775,12 +6349,14 @@
           const node = getSelectedBurnNode();
           if (!node) return;
           if (guideType === 'burn') {
+            pendingNodeGuideSelection = null;
             ['guideType', 'guideBodyId', 'guideTriggerTAbs', 'guideTargetRadius',
               'guidePeriapsisRadius', 'guideEncounterTime', 'guideEncounterPos',
               'guideEncounterSoi'].forEach((key) => delete node[key]);
             syncNodeInputsFromState();
             return;
           }
+          pendingNodeGuideSelection = { nodeId: node.id, guideType };
 
           const body = getSelectedTargetBody();
           if (!body) {
@@ -5808,9 +6384,7 @@
               missionTimeSec: triggerTime,
               nextBurnNodeId: node.id
             };
-            const altitude = clampVal(parseFloat(altInput.value) || 1, 0.01, 1e8);
-            altInput.value = String(altitude);
-            const result = computeGravityAssistGuide(guideShip, body, altitude);
+            const result = computeGravityAssistGuide(guideShip, body, 1);
             plan = result.ok ? { ok: true, node: result.nodes[0], dvMag: result.dvMag, periapsisRadius: result.periapsisRadius } : result;
           } else if (guideType === 'encounter') {
             const horizon = parseDurationStr(encounterHorizonInput.value);
@@ -5839,6 +6413,7 @@
             guideType,
             guideBodyId: body.id
           });
+          pendingNodeGuideSelection = null;
           node.tFromNow = node.tAbs - (Number(ship.missionTimeSec) || 0);
           normalizeBurnNodes(OSState.ship);
           OSState.ship.selectedNodeIndex = OSState.ship.burnNodes.indexOf(node);
@@ -5950,10 +6525,13 @@
           ship.zeroRatesDamping = false;
           showOrbitStatus(`TIDAL LOCK ENGAGED -> ${body.name}`, false);
         };
-
         const onNodeGuideChange = () => configureSelectedNodeGuide(nodeGuideSelect.value);
         const onEncounterHorizonChange = () => {
-          if (getSelectedBurnNode()?.guideType === 'encounter') {
+          const node = getSelectedBurnNode();
+          const guideType = pendingNodeGuideSelection?.nodeId === node?.id
+            ? pendingNodeGuideSelection.guideType
+            : node?.guideType;
+          if (guideType === 'encounter') {
             configureSelectedNodeGuide('encounter');
           }
         };
@@ -6102,6 +6680,7 @@
         resizeCanvas();
 
         function placeOrUpdateNodeFromPoint(pt) {
+          pendingNodeGuideSelection = null;
           const ship = OSState.ship;
           const nodes = normalizeBurnNodes(ship);
           const spd = Math.hypot(pt.vx || 0, pt.vy || 0, pt.vz || 0);
@@ -6855,8 +7434,10 @@
             const strokeColor = getSystemZoneColor(zone);
             ctx.strokeStyle = strokeColor;
             ctx.fillStyle = strokeColor;
-            ctx.lineWidth = zone.extreme ? 1.6 : 1.15;
-            ctx.setLineDash(zone.extreme ? [2, 2] : zone.severity === 'DANGER' ? [6, 3] : [3, 4]);
+            ctx.lineWidth = zone.extreme ? 1.8 : zone.severity === 'DANGER' ? 1.6 : 1.15;
+            ctx.setLineDash(zone.extreme ? [2, 2]
+              : zone.severity === 'DANGER' ? [7, 3, 1, 3]
+                : zone.severity === 'CAUTION' ? [4, 4] : [2, 5]);
 
             let labelPoint = center;
             const drawSphere = (radius) => {
@@ -6941,11 +7522,50 @@
               }
             };
 
+            const drawAsteroidFieldDetail = () => {
+              const innerRadius = Number(zone.innerRadius);
+              const outerRadius = Number(zone.outerRadius);
+              if (!zone.asteroidField || !(outerRadius > innerRadius)) return;
+              const inclination = Number(zone.inclination) || 0;
+              const ascendingNode = Number(zone.ascendingNode) || 0;
+              const ci = Math.cos(inclination);
+              const si = Math.sin(inclination);
+              const cn = Math.cos(ascendingNode);
+              const sn = Math.sin(ascendingNode);
+              const pointAt = (radius, angle) => {
+                const px = radius * Math.cos(angle);
+                const pz = radius * Math.sin(angle);
+                return {
+                  x: center.x + cn * px - sn * pz * ci,
+                  y: center.y + pz * si,
+                  z: center.z + sn * px + cn * pz * ci
+                };
+              };
+              ctx.save();
+              ctx.globalAlpha = zone.asteroidField.density === 'DENSE' ? 0.72 : 0.45;
+              ctx.setLineDash([2, 4]);
+              drawRing(innerRadius + (outerRadius - innerRadius) / 3);
+              drawRing(innerRadius + (outerRadius - innerRadius) * 2 / 3);
+              ctx.setLineDash(zone.asteroidField.density === 'DENSE' ? [4, 3] : [2, 5]);
+              for (let i = 0; i < 24; i++) {
+                const angle = (i / 24) * Math.PI * 2;
+                const start = pointAt(innerRadius, angle);
+                const end = pointAt(outerRadius, angle);
+                strokeWorldSegment(
+                  start.x - ship.pos.x, start.y - ship.pos.y, start.z - ship.pos.z,
+                  end.x - ship.pos.x, end.y - ship.pos.y, end.z - ship.pos.z,
+                  fov, cx, cy, cosCamY, sinCamY, cosCamP, sinCamP
+                );
+              }
+              ctx.restore();
+            };
+
             if (zone.shape === 'sphere') {
               drawSphere(zone.radius);
             } else if (zone.shape === 'annulus') {
-              drawRing(zone.innerRadius);
               drawRing(zone.outerRadius);
+              drawRing(zone.innerRadius);
+              drawAsteroidFieldDetail();
             } else if (zone.shape === 'polar-cone') {
               const projectedLength = zone.length * zoom * fov / CAMERA_DIST;
               if (Number.isFinite(projectedLength) && projectedLength >= 5 && projectedLength <= MAX_SCREEN_COORD) {
@@ -8724,14 +9344,14 @@
             }
 
             const existingWin = OSState.windows.find(
-              (w) => w.programName.toLowerCase() === requested
+              (w) => w.programName.toLowerCase() === targetSpec.name.toLowerCase()
             );
 
             if (existingWin) {
               focusWindow(existingWin.id);
               appendAnsiLine(`\x1b[92m[OK]\x1b[0m Focused \x1b[33m${targetSpec.name}\x1b[0m window.`);
             } else {
-              createWindow(targetSpec.name);
+              createWindow(targetSpec.key);
               appendAnsiLine(`\x1b[92m[OK]\x1b[0m Spawned \x1b[33m${targetSpec.name}\x1b[0m process.`);
             }
             return;
