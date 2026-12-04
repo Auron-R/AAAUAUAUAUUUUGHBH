@@ -4153,7 +4153,17 @@
           listInProgList: true,
           defaultWidth: 980,
           defaultHeight: 740,
-          mount: window.IDAIIProgramModules.satelliteBuilder
+          mount: (containerEl) => window.IDAIIProgramModules.satelliteBuilder(containerEl, {
+            systemName: OSState.systemName,
+            getPlanets: () => OSState.bodies,
+            subscribeToPlanetChanges: (listener) => {
+              OSState.bodyListeners.push(listener);
+              return () => {
+                const index = OSState.bodyListeners.indexOf(listener);
+                if (index >= 0) OSState.bodyListeners.splice(index, 1);
+              };
+            }
+          })
         },
         Qc: {
           name: 'Qc',
